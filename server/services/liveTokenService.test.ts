@@ -1,0 +1,27 @@
+// @vitest-environment node
+
+import { Modality } from "@google/genai";
+import { describe, expect, it } from "vitest";
+import { buildLiveConfig, LIVE_OUTCOME_TOOL } from "./liveTokenService";
+
+describe("Gemini Live constrained configuration", () => {
+  it("locks audio, Japanese speech, transcription, barge-in, and the outcome tool", () => {
+    const config = buildLiveConfig("Kore", {
+      childSafetyMode: true,
+      settings: { deliveryPolicy: "notify_only", updatedAt: "2026-07-22T00:00:00Z" },
+      profile: {
+        householdName: "横倉",
+        residentNames: ["横倉 琉伊"],
+        updatedAt: "2026-07-22T00:00:00Z",
+      },
+    });
+    expect(config.responseModalities).toEqual([Modality.AUDIO]);
+    expect(config.speechConfig).toMatchObject({ languageCode: "ja-JP" });
+    expect(config.inputAudioTranscription).toEqual({});
+    expect(config.outputAudioTranscription).toEqual({});
+    expect(config.tools?.[0]).toMatchObject({
+      functionDeclarations: [{ name: LIVE_OUTCOME_TOOL }],
+    });
+    expect(String(config.systemInstruction)).not.toContain("GEMINI_API_KEY");
+  });
+});

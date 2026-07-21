@@ -1,0 +1,49 @@
+{
+  "name": "genkan-ai-sts",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "concurrently -k -n api,web -c blue,green \"npm:dev:api\" \"npm:dev:web\"",
+    "dev:tailnet": "concurrently -k -n api,web -c blue,green \"npm:dev:api\" \"npm:dev:web:tailnet\"",
+    "dev:web": "vite",
+    "dev:web:tailnet": "sh scripts/start-tailnet-web.sh",
+    "dev:api": "node --watch --import tsx server/index.ts",
+    "serve:tailnet": "tailscale serve --bg --yes 4173",
+    "start:api": "node --import tsx server/index.ts",
+    "build": "tsc -b && vite build",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "typecheck": "tsc -b --pretty false",
+    "lint": "biome check .",
+    "format": "biome format --write .",
+    "check": "npm run lint && npm run typecheck && npm run test && npm run build"
+  },
+  "dependencies": {
+    "@google/genai": "^2.13.0",
+    "fastify": "^5.10.0",
+    "lucide-react": "1.25.0",
+    "react": "19.2.7",
+    "react-dom": "19.2.7"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.5.4",
+    "@testing-library/jest-dom": "6.9.1",
+    "@testing-library/react": "16.3.2",
+    "@testing-library/user-event": "14.6.1",
+    "@types/node": "26.1.1",
+    "@types/react": "19.2.17",
+    "@types/react-dom": "19.2.3",
+    "@vitejs/plugin-react": "6.0.3",
+    "concurrently": "^9.2.4",
+    "jsdom": "29.1.1",
+    "tsx": "^4.23.1",
+    "typescript": "7.0.2",
+    "vite": "8.1.5",
+    "vitest": "4.1.10"
+  },
+  "engines": {
+    "node": ">=22.12"
+  }
+}
