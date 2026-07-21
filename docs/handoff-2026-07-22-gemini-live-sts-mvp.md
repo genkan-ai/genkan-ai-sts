@@ -2,7 +2,7 @@
 
 - Date: 2026-07-22
 - Repository: `genkan-ai/genkan-ai-sts`
-- Branch: `codex/gemini-live-sts-mvp`
+- Branch: `codex/sts`
 - Classification: Existing Eguino business / software MVP implementation
 - Acceptance: Pending independent review
 
