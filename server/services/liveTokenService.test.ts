@@ -6,7 +6,7 @@ import { buildLiveConfig, LIVE_OUTCOME_TOOL } from "./liveTokenService";
 
 describe("Gemini Live constrained configuration", () => {
   it("locks audio, Japanese speech, transcription, barge-in, and the outcome tool", () => {
-    const config = buildLiveConfig("Kore", {
+    const config = buildLiveConfig("Schedar", {
       childSafetyMode: true,
       settings: { deliveryPolicy: "notify_only", updatedAt: "2026-07-22T00:00:00Z" },
       profile: {
@@ -16,12 +16,17 @@ describe("Gemini Live constrained configuration", () => {
       },
     });
     expect(config.responseModalities).toEqual([Modality.AUDIO]);
-    expect(config.speechConfig).toMatchObject({ languageCode: "ja-JP" });
+    expect(config.speechConfig).toEqual({
+      voiceConfig: { prebuiltVoiceConfig: { voiceName: "Schedar" } },
+    });
     expect(config.inputAudioTranscription).toEqual({});
     expect(config.outputAudioTranscription).toEqual({});
     expect(config.tools?.[0]).toMatchObject({
       functionDeclarations: [{ name: LIVE_OUTCOME_TOOL }],
     });
+    expect(String(config.systemInstruction)).toContain("標準的な現代日本語（共通語）");
+    expect(String(config.systemInstruction)).toContain("英語風・外国語風のアクセント");
+    expect(String(config.systemInstruction)).toContain("ひゃくとおばん");
     expect(String(config.systemInstruction)).not.toContain("GEMINI_API_KEY");
   });
 });

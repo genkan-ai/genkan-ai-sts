@@ -27,9 +27,8 @@ export class GeminiLiveClient {
   }
 
   begin(): void {
-    this.session?.sendClientContent({
-      turns: "玄関の呼び出しボタンが押されました。来訪者へ最初の挨拶をしてください。",
-      turnComplete: true,
+    this.session?.sendRealtimeInput({
+      text: "玄関の呼び出しボタンが押されました。来訪者へ最初の挨拶をしてください。",
     });
   }
 
@@ -38,7 +37,7 @@ export class GeminiLiveClient {
   }
 
   sendText(text: string): void {
-    this.session?.sendClientContent({ turns: text, turnComplete: true });
+    this.session?.sendRealtimeInput({ text });
   }
 
   sendToolResponse(id: string | undefined, name: string, response: Record<string, unknown>): void {

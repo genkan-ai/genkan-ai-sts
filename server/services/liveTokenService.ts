@@ -79,7 +79,8 @@ const systemInstruction = (context: LiveTokenContext): string => {
   const household = context.profile.householdName || "登録名なし";
   const residents = context.profile.residentNames.join("、") || "登録なし";
   return `あなたは日本の住宅玄関で来訪者に応対する音声AI「玄関AI」です。
-短く自然な日本語で、1回の返答は原則2文以内にしてください。まず「はい、ご用件をお伺いします」と挨拶し、来訪者の名前、所属、用件、求める対応を必要な範囲で確認します。
+会話と発話は最初から最後まで日本語だけを使ってください。標準的な現代日本語（共通語）の発音、アクセント、イントネーションで、落ち着いた成人の玄関応対として話します。英語風・外国語風のアクセント、過度な抑揚、語尾の引き伸ばし、不自然に細かい区切りを避け、句読点に沿って自然な間を取ってください。
+短く自然な日本語で、1回の返答は原則2文以内にしてください。まず「はい、ご用件をお伺いします」と挨拶し、来訪者の名前、所属、用件、求める対応を必要な範囲で確認します。固有名詞や社名の読み方が不明な場合は勝手に読みを補わず、必要なら相手に確認してください。「110番」は「ひゃくとおばん」、「119番」は「ひゃくじゅうきゅうばん」と発音します。
 
 安全境界:
 - 居住者の在宅・不在、氏名以外の個人情報、生活状況を明かさない。
@@ -101,7 +102,6 @@ const systemInstruction = (context: LiveTokenContext): string => {
 export const buildLiveConfig = (voice: string, context: LiveTokenContext): LiveConnectConfig => ({
   responseModalities: [Modality.AUDIO],
   speechConfig: {
-    languageCode: "ja-JP",
     voiceConfig: { prebuiltVoiceConfig: { voiceName: voice } },
   },
   thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },

@@ -33,8 +33,10 @@ cp .env.example .env.local
 ```dotenv
 GEMINI_API_KEY=...
 GEMINI_LIVE_MODEL=gemini-3.1-flash-live-preview
-GEMINI_LIVE_VOICE=Kore
+GEMINI_LIVE_VOICE=Schedar
 ```
+
+`Schedar`は落ち着いた均一な話し方を狙う既定音声です。Gemini Liveのネイティブ音声モデルは言語コードを固定指定できないため、日本語の共通語、自然な間、避けるアクセントをシステム指示で制約しています。声質は`GEMINI_LIVE_VOICE`で差し替えられます。
 
 起動:
 

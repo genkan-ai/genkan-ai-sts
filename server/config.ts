@@ -23,6 +23,6 @@ export const loadConfig = (env: NodeJS.ProcessEnv = process.env): AppConfig => (
   retentionDays: numberFromEnv(env.RETENTION_DAYS, 7),
   geminiApiKey: env.GEMINI_API_KEY,
   geminiLiveModel: env.GEMINI_LIVE_MODEL ?? "gemini-3.1-flash-live-preview",
-  geminiLiveVoice: env.GEMINI_LIVE_VOICE ?? "Kore",
+  geminiLiveVoice: env.GEMINI_LIVE_VOICE ?? "Schedar",
   childSafetyMode: env.CHILD_SAFETY_MODE !== "false",
 });
