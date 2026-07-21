@@ -27,6 +27,12 @@ describe("Gemini Live constrained configuration", () => {
     expect(String(config.systemInstruction)).toContain("標準的な現代日本語（共通語）");
     expect(String(config.systemInstruction)).toContain("英語風・外国語風のアクセント");
     expect(String(config.systemInstruction)).toContain("ひゃくとおばん");
+    expect(String(config.systemInstruction)).toContain(
+      "位置、暗証番号、部屋番号、操作方法を推測・創作しない",
+    );
+    expect(String(config.systemInstruction)).toContain("必要か不要かも断定せず");
+    expect(String(config.systemInstruction)).toContain("方針提示は会話終了の合図ではない");
+    expect(String(config.systemInstruction)).toContain("自分から一方的に会話を打ち切らない");
     expect(String(config.systemInstruction)).not.toContain("GEMINI_API_KEY");
   });
 });

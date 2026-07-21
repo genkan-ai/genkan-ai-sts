@@ -2,7 +2,16 @@ import type { FunctionCall, LiveServerMessage } from "@google/genai";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiClientError, visitApi } from "../application/apiClient";
 import type { VisitMutationResponse } from "../domain/api";
-import type { LiveOutcomeProposal, VisitEndReason, VisitSession } from "../domain/visit";
+import {
+  completionReasonAfterVisitorTurn,
+  LIVE_INACTIVITY_MS,
+} from "../domain/conversationLifecycle";
+import type {
+  CompletionReason,
+  LiveOutcomeProposal,
+  VisitEndReason,
+  VisitSession,
+} from "../domain/visit";
 import { GeminiLiveClient } from "../live/GeminiLiveClient";
 import { MicrophonePcmStream } from "../live/MicrophonePcmStream";
 import { PcmPlaybackQueue } from "../live/PcmPlaybackQueue";
@@ -23,6 +32,8 @@ interface LiveVisitState {
   phase: LivePhase;
   error?: string;
 }
+
+type PlaybackCompletionReason = Extract<CompletionReason, "visitor_ended" | "max_turns">;
 
 const mergeTranscription = (current: string, next: string): string => {
   if (!current) return next;
@@ -73,11 +84,40 @@ export const useGeminiLiveVisit = () => {
   const playback = useRef<PcmPlaybackQueue | undefined>(undefined);
   const inputTranscript = useRef("");
   const outputTranscript = useRef("");
-  const outcomeAccepted = useRef(false);
-  const finalAudioSeen = useRef(false);
+  const visitorTurnCount = useRef(0);
+  const completionRequested = useRef<PlaybackCompletionReason | undefined>(undefined);
   const ending = useRef(false);
+  const inactivityTimer = useRef<number | undefined>(undefined);
+  const manualEndTimer = useRef<number | undefined>(undefined);
+  const activityGeneration = useRef(0);
+  const visitorTurnCounted = useRef(false);
+  const manualEndRequested = useRef(false);
+
+  const clearInactivityTimer = useCallback(() => {
+    activityGeneration.current += 1;
+    if (inactivityTimer.current !== undefined) window.clearTimeout(inactivityTimer.current);
+    inactivityTimer.current = undefined;
+  }, []);
+
+  const clearManualEndTimer = useCallback(() => {
+    if (manualEndTimer.current !== undefined) window.clearTimeout(manualEndTimer.current);
+    manualEndTimer.current = undefined;
+  }, []);
+
+  const cleanup = useCallback(async () => {
+    clearInactivityTimer();
+    clearManualEndTimer();
+    client.current?.close();
+    client.current = undefined;
+    await microphone.current?.stop();
+    microphone.current = undefined;
+    await playback.current?.close();
+    playback.current = undefined;
+  }, [clearInactivityTimer, clearManualEndTimer]);
 
   const apply = useCallback((result: VisitMutationResponse) => {
+    visitorTurnCount.current = Math.max(visitorTurnCount.current, result.session.turnCount ?? 0);
+    completionRequested.current ??= result.session.pendingCompletionReason;
     setState((current) => ({
       ...current,
       activeSession: result.session,
@@ -109,38 +149,89 @@ export const useGeminiLiveVisit = () => {
 
   useEffect(() => {
     void refresh();
-    return () => {
-      client.current?.close();
-      void microphone.current?.stop();
-      void playback.current?.close();
-    };
-  }, [refresh]);
+    return () => void cleanup();
+  }, [cleanup, refresh]);
 
   const flushTranscript = useCallback(
-    async (speaker: "visitor" | "ai") => {
+    async (speaker: "visitor" | "ai"): Promise<VisitMutationResponse | undefined> => {
       const id = sessionId.current;
       const ref = speaker === "visitor" ? inputTranscript : outputTranscript;
       const text = ref.current.trim();
       ref.current = "";
       if (!id || !text) return;
-      apply(await visitApi.transcript(id, { speaker, text }));
+      return apply(await visitApi.transcript(id, { speaker, text }));
     },
     [apply],
   );
 
-  const finishAfterPlayback = useCallback(async () => {
+  const finalizeAfterPlayback = useCallback(
+    async (reason: PlaybackCompletionReason) => {
+      const id = sessionId.current;
+      if (!id || ending.current) return;
+      ending.current = true;
+      clearInactivityTimer();
+      clearManualEndTimer();
+      setState((current) => ({ ...current, phase: "ending" }));
+      await playback.current?.whenIdle();
+      await flushTranscript("ai");
+      const result = await visitApi.playbackComplete(id, { reason });
+      apply(result);
+      await cleanup();
+      setState((current) => ({ ...current, phase: "idle" }));
+    },
+    [apply, cleanup, clearInactivityTimer, clearManualEndTimer, flushTranscript],
+  );
+
+  const endForInactivity = useCallback(async () => {
     const id = sessionId.current;
-    if (!id || ending.current || !outcomeAccepted.current || !finalAudioSeen.current) return;
+    if (!id || ending.current) return;
     ending.current = true;
+    clearInactivityTimer();
     setState((current) => ({ ...current, phase: "ending" }));
-    await playback.current?.whenIdle();
     await flushTranscript("ai");
-    const result = await visitApi.playbackComplete(id, { reason: "conversation_complete" });
+    const result = await visitApi.end(id, "inactivity");
     apply(result);
-    await microphone.current?.stop();
-    client.current?.close();
+    await cleanup();
     setState((current) => ({ ...current, phase: "idle" }));
-  }, [apply, flushTranscript]);
+  }, [apply, cleanup, clearInactivityTimer, flushTranscript]);
+
+  const noteLocalVoiceActivity = useCallback(() => {
+    if (inactivityTimer.current === undefined) return;
+    window.clearTimeout(inactivityTimer.current);
+    inactivityTimer.current = window.setTimeout(() => {
+      void endForInactivity();
+    }, LIVE_INACTIVITY_MS);
+  }, [endForInactivity]);
+
+  const scheduleInactivityEnd = useCallback(() => {
+    clearInactivityTimer();
+    const generation = activityGeneration.current;
+    void (playback.current?.whenIdle() ?? Promise.resolve()).then(() => {
+      if (generation !== activityGeneration.current || ending.current) return;
+      if (completionRequested.current) {
+        void finalizeAfterPlayback(completionRequested.current);
+        return;
+      }
+      setState((current) => ({ ...current, phase: "listening" }));
+      inactivityTimer.current = window.setTimeout(() => {
+        void endForInactivity();
+      }, LIVE_INACTIVITY_MS);
+    });
+  }, [clearInactivityTimer, endForInactivity, finalizeAfterPlayback]);
+
+  const noteVisitorTurn = useCallback(
+    (text: string) => {
+      if (!text.trim() || visitorTurnCounted.current) return;
+      visitorTurnCounted.current = true;
+      clearInactivityTimer();
+      visitorTurnCount.current += 1;
+      completionRequested.current ??= completionReasonAfterVisitorTurn(
+        text,
+        visitorTurnCount.current,
+      );
+    },
+    [clearInactivityTimer],
+  );
 
   const handleToolCall = useCallback(
     async (call: FunctionCall) => {
@@ -156,12 +247,12 @@ export const useGeminiLiveVisit = () => {
       try {
         const result = await visitApi.outcome(id, { proposal });
         apply(result);
-        outcomeAccepted.current = true;
         client.current?.sendToolResponse(call.id, call.name, {
           accepted: true,
           outcome: result.outcome,
           policy: result.summary.appliedDeliveryPolicy ?? "safety_default",
           instruction: result.summary.nextAction,
+          continueConversation: true,
         });
       } catch (error) {
         client.current?.sendToolResponse(call.id, call.name, {
@@ -177,46 +268,53 @@ export const useGeminiLiveVisit = () => {
     (message: LiveServerMessage) => {
       const content = message.serverContent;
       if (content?.interrupted) {
+        clearInactivityTimer();
         playback.current?.clear();
         setState((current) => ({ ...current, phase: "interrupted" }));
         if (sessionId.current) void visitApi.interrupted(sessionId.current).then(apply);
       }
       if (message.data) {
+        clearInactivityTimer();
         playback.current?.enqueueBase64(message.data);
-        if (outcomeAccepted.current) finalAudioSeen.current = true;
         setState((current) => ({ ...current, phase: "speaking" }));
       }
       const input = content?.inputTranscription;
-      if (input?.text)
+      if (input?.text) {
+        clearInactivityTimer();
         inputTranscript.current = mergeTranscription(inputTranscript.current, input.text);
-      if (input?.finished) void flushTranscript("visitor");
+      }
+      if (input?.finished) {
+        noteVisitorTurn(inputTranscript.current);
+        void flushTranscript("visitor");
+      }
       const output = content?.outputTranscription;
       if (output?.text)
         outputTranscript.current = mergeTranscription(outputTranscript.current, output.text);
       if (output?.finished) void flushTranscript("ai");
       for (const call of message.toolCall?.functionCalls ?? []) void handleToolCall(call);
       if (content?.turnComplete) {
-        if (outcomeAccepted.current) void finishAfterPlayback();
-        else setState((current) => ({ ...current, phase: "listening" }));
+        visitorTurnCounted.current = false;
+        void flushTranscript("ai").finally(scheduleInactivityEnd);
       }
     },
-    [apply, finishAfterPlayback, flushTranscript, handleToolCall],
+    [
+      apply,
+      clearInactivityTimer,
+      flushTranscript,
+      handleToolCall,
+      noteVisitorTurn,
+      scheduleInactivityEnd,
+    ],
   );
-
-  const cleanup = useCallback(async () => {
-    client.current?.close();
-    client.current = undefined;
-    await microphone.current?.stop();
-    microphone.current = undefined;
-    await playback.current?.close();
-    playback.current = undefined;
-  }, []);
 
   const startVisit = useCallback(async () => {
     setState((current) => ({ ...current, phase: "connecting", error: undefined }));
+    clearInactivityTimer();
     ending.current = false;
-    outcomeAccepted.current = false;
-    finalAudioSeen.current = false;
+    completionRequested.current = undefined;
+    visitorTurnCount.current = 0;
+    visitorTurnCounted.current = false;
+    manualEndRequested.current = false;
     inputTranscript.current = "";
     outputTranscript.current = "";
     try {
@@ -239,7 +337,10 @@ export const useGeminiLiveVisit = () => {
           if (!ending.current) setState((current) => ({ ...current, phase: "error" }));
         },
       });
-      microphone.current = new MicrophonePcmStream((base64) => client.current?.sendAudio(base64));
+      microphone.current = new MicrophonePcmStream(
+        (base64) => client.current?.sendAudio(base64),
+        noteLocalVoiceActivity,
+      );
       await client.current.connect(result.live.token, result.live.model);
       await visitApi.connected(result.session.id, result.live.model);
       await microphone.current.start();
@@ -256,32 +357,49 @@ export const useGeminiLiveVisit = () => {
       setState((current) => ({ ...current, phase: "error", error: messageForError(error) }));
       throw error;
     }
-  }, [apply, cleanup, handleMessage]);
+  }, [apply, cleanup, clearInactivityTimer, handleMessage, noteLocalVoiceActivity]);
 
   const sendVisitorMessage = useCallback(
     async (text: string) => {
       const id = sessionId.current;
       if (!id) return;
+      noteVisitorTurn(text);
       client.current?.sendText(text);
       const result = await visitApi.transcript(id, { speaker: "visitor", text });
       return apply(result);
     },
-    [apply],
+    [apply, noteVisitorTurn],
   );
 
   const endVisit = useCallback(
     async (reason: VisitEndReason = "visitor_ended") => {
       const id = sessionId.current;
-      if (!id) return;
-      ending.current = true;
+      if (!id || ending.current || manualEndRequested.current) return;
+      if (reason === "inactivity") {
+        await endForInactivity();
+        return;
+      }
+
+      clearInactivityTimer();
+      manualEndRequested.current = true;
+      completionRequested.current = "visitor_ended";
       setState((current) => ({ ...current, phase: "ending" }));
-      const result = await visitApi.end(id, reason);
+      await microphone.current?.stop();
+      if (client.current) {
+        client.current.sendText("失礼します。");
+        manualEndTimer.current = window.setTimeout(() => {
+          void finalizeAfterPlayback("visitor_ended");
+        }, LIVE_INACTIVITY_MS);
+        return;
+      }
+
+      const result = await visitApi.end(id, "visitor_ended");
       apply(result);
       await cleanup();
       setState((current) => ({ ...current, phase: "idle" }));
       return result;
     },
-    [apply, cleanup],
+    [apply, cleanup, clearInactivityTimer, endForInactivity, finalizeAfterPlayback],
   );
 
   return {

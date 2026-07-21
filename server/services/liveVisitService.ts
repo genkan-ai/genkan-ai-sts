@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { completionReasonAfterVisitorTurn } from "../../src/domain/conversationLifecycle";
 import type { VisitEvent, VisitEventPayloads, VisitEventType } from "../../src/domain/events";
 import type {
   AutomatedOutcome,
@@ -131,6 +132,10 @@ export class LiveVisitService {
     session.transcript.push(entry);
     if (speaker === "visitor") {
       session.turnCount = (session.turnCount ?? 0) + 1;
+      session.pendingCompletionReason ??= completionReasonAfterVisitorTurn(
+        normalized,
+        session.turnCount,
+      );
       this.emit(session.id, "utterance.received", { utterance: entry });
     } else {
       this.emit(session.id, "response.generated", { response: entry });
@@ -281,6 +286,7 @@ export class LiveVisitService {
     session.endedAt = this.timestamp();
     delete session.pendingOutcome;
     delete session.pendingSummary;
+    delete session.pendingCompletionReason;
     this.save(session);
     this.emit(session.id, "summary.generated", { summary: session.summary });
     if (status === "failed") {

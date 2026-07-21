@@ -100,6 +100,7 @@ export interface VisitSession {
   automatedOutcome?: AutomatedOutcome;
   pendingSummary?: VisitSummary;
   pendingOutcome?: AutomatedOutcome;
+  pendingCompletionReason?: Extract<CompletionReason, "visitor_ended" | "max_turns">;
   failureReason?: string;
   lastError?: string;
   metrics?: VisitMetrics;

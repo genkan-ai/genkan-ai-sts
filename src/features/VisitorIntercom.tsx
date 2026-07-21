@@ -134,7 +134,7 @@ export const VisitorIntercom = ({
               </span>
               <div>
                 <strong>{phaseLabels[livePhase]}</strong>
-                <span>マイク入力 16 kHz PCM · 音声出力 24 kHz PCM · バージイン対応</span>
+                <span>バージイン対応 · AI応答後、発話が10秒ない場合は自動で会話を終了します</span>
               </div>
             </div>
             {(apiError || session.lastError) && (
@@ -174,6 +174,7 @@ export const VisitorIntercom = ({
           <button
             className="button button--danger-outline visitor-end"
             type="button"
+            disabled={busy}
             onClick={() => void onEnd("visitor_ended")}
           >
             <PhoneOff size={19} aria-hidden="true" />

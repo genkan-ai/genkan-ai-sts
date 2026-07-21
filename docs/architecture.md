@@ -36,9 +36,11 @@ Vite `:4173`は`/api`をFastify `:8787`へproxyする。Geminiの長期APIキー
 4. 受信した24 kHz PCM16をAudioBufferSourceNodeへ順次予約する。
 5. `interrupted`受信時は予約済みSourceを停止し、再生キューを空にする。
 6. 完成したinput/output transcriptionだけをFastifyへ送る。
-7. Geminiのfunction callをFastifyへ転送し、安全ポリシーを適用した結果をtool responseとして返す。
-8. 最終音声の再生キューが空になってから`playback-complete`を送る。
-9. Fastifyが訪問を完了し、要約を保存して居住者へ1回だけSSE通知する。
+7. Geminiのfunction callをFastifyへ転送し、安全ポリシーを適用した結果をtool responseとして返す。方針確定だけでは会話を終了しない。
+8. 来訪者の質問、了承、追加説明を受け付け、同じ方針と文脈を保って会話を継続する。
+9. 来訪者の終了発話、手動終了、AI応答後10秒の無発話、最大8ターン、90秒の期限を終了条件とする。
+10. 終了音声がある場合は再生キューが空になってから`playback-complete`を送る。無発話終了は音声を追加せず`end`を送る。
+11. Fastifyが訪問を完了し、要約を保存して居住者へ1回だけSSE通知する。
 
 ## API
 

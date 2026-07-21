@@ -14,7 +14,7 @@ const tokenIssuer: LiveTokenIssuer = {
 };
 
 describe("LiveVisitService", () => {
-  it("persists transcripts, waits for playback, and notifies exactly once", async () => {
+  it("keeps talking after policy selection, then waits for the closing playback", async () => {
     const store = new SqliteStore(":memory:");
     let index = 0;
     const service = new LiveVisitService({
@@ -41,8 +41,30 @@ describe("LiveVisitService", () => {
     });
 
     expect(proposed.session.status).toBe("in_conversation");
-    const completed = service.completePlayback(started.session.id);
+    expect(proposed.session.pendingCompletionReason).toBeUndefined();
+
+    const followUp = service.recordTranscript(
+      started.session.id,
+      "visitor",
+      "宅配ボックスはどこですか。",
+    );
+    expect(followUp.session).toMatchObject({ status: "in_conversation", turnCount: 2 });
+    expect(followUp.session.pendingCompletionReason).toBeUndefined();
+    service.recordTranscript(started.session.id, "ai", "玄関右手のボックスをご利用ください。");
+
+    const closing = service.recordTranscript(
+      started.session.id,
+      "visitor",
+      "わかりました。失礼します。",
+    );
+    expect(closing.session).toMatchObject({
+      status: "in_conversation",
+      pendingCompletionReason: "visitor_ended",
+    });
+    service.recordTranscript(started.session.id, "ai", "ありがとうございます。失礼いたします。");
+    const completed = service.completePlayback(started.session.id, "visitor_ended");
     expect(completed).toMatchObject({ status: "completed", automatedOutcome: "notified" });
+    expect(completed.pendingCompletionReason).toBeUndefined();
     service.completePlayback(started.session.id);
     expect(
       service

@@ -1,3 +1,4 @@
+import { hasLiveVoiceActivity } from "../domain/conversationLifecycle";
 import { float32ToPcm16, pcm16ToBase64, resampleFloat32 } from "./pcm";
 
 export class MicrophonePcmStream {
@@ -7,7 +8,10 @@ export class MicrophonePcmStream {
   private worklet?: AudioWorkletNode;
   private pending: number[] = [];
 
-  constructor(private readonly onChunk: (base64: string) => void) {}
+  constructor(
+    private readonly onChunk: (base64: string) => void,
+    private readonly onVoiceActivity?: () => void,
+  ) {}
 
   async start(): Promise<void> {
     if (this.stream) return;
@@ -33,6 +37,9 @@ export class MicrophonePcmStream {
       for (const sample of resampled) this.pending.push(sample);
       while (this.pending.length >= 320) {
         const frame = new Float32Array(this.pending.splice(0, 320));
+        let power = 0;
+        for (const sample of frame) power += sample * sample;
+        if (hasLiveVoiceActivity(Math.sqrt(power / frame.length))) this.onVoiceActivity?.();
         this.onChunk(pcm16ToBase64(float32ToPcm16(frame)));
       }
     };
